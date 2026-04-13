@@ -29,16 +29,54 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
     }))
   }
 
+  const validateForm = () => {
+    const errors = []
+
+    if (!formData.title.trim()) {
+      errors.push('Title is required')
+    } else if (formData.title.trim().length < 2) {
+      errors.push('Title must be at least 2 characters')
+    } else if (formData.title.trim().length > 200) {
+      errors.push('Title must not exceed 200 characters')
+    }
+
+    if (formData.description && formData.description.length > 2000) {
+      errors.push('Description must not exceed 2000 characters')
+    }
+
+    const validPriorities = ['LOW', 'MEDIUM', 'HIGH']
+    if (!validPriorities.includes(formData.priority)) {
+      errors.push('Invalid priority value')
+    }
+
+    const validStatuses = ['PENDING', 'IN_PROGRESS', 'COMPLETED']
+    if (!validStatuses.includes(formData.status)) {
+      errors.push('Invalid status value')
+    }
+
+    if (formData.dueDate) {
+      const dueDate = new Date(formData.dueDate)
+      if (isNaN(dueDate.getTime())) {
+        errors.push('Invalid due date format')
+      }
+    }
+
+    return errors
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     
-    if (!formData.title.trim()) {
-      alert('Title is required')
+    const errors = validateForm()
+    if (errors.length > 0) {
+      alert(errors.join('\n'))
       return
     }
 
     const submitData = {
       ...formData,
+      title: formData.title.trim(),
+      description: formData.description.trim(),
       dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : null
     }
 

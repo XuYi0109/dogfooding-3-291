@@ -10,219 +10,187 @@
 
 ### 后端BUG (3个，其中1个深度BUG)
 
-| BUG编号 | 位置 | 类型 | 严重程度 | 描述 |
-|---------|------|------|----------|------|
-| BE-001 | TaskService.java | 逻辑错误 | 中等 | 任务搜索功能存在SQL注入风险 |
-| BE-002 | TaskService.java | 性能问题 | 中等 | 今日到期任务查询效率低下 |
-| BE-003 | TaskController.java | 深度BUG | 严重 | CORS配置不完整导致跨域问题 |
+| BUG编号 | 位置 | 类型 | 严重程度 | 描述 | 修复状态 |
+|---------|------|------|----------|------|----------|
+| BE-001 | TaskRepository.java | 逻辑错误 | 中等 | 任务搜索功能存在SQL注入风险 | ✅ 已修复 |
+| BE-002 | TaskService.java | 性能问题 | 中等 | 今日到期任务查询效率低下 | ✅ 已修复 |
+| BE-003 | TaskController.java | 深度BUG | 严重 | CORS配置不完整导致跨域问题 | ✅ 已修复 |
 
 ### 前端BUG (3个，其中1个深度BUG)
 
-| BUG编号 | 位置 | 类型 | 严重程度 | 描述 |
-|---------|------|------|----------|------|
-| FE-001 | App.jsx | 逻辑错误 | 中等 | 任务过滤功能状态匹配错误 |
-| FE-002 | TaskCard.jsx | 显示问题 | 轻微 | 日期格式化时区处理错误 |
-| FE-003 | TaskForm.jsx | 深度BUG | 严重 | 表单数据验证不完整 |
+| BUG编号 | 位置 | 类型 | 严重程度 | 描述 | 修复状态 |
+|---------|------|------|----------|------|----------|
+| FE-001 | App.jsx | 逻辑错误 | 中等 | 任务过滤功能状态匹配错误 | ✅ 已修复 |
+| FE-002 | TaskCard.jsx | 显示问题 | 轻微 | 日期格式化时区处理错误 | ✅ 已修复 |
+| FE-003 | TaskForm.jsx | 深度BUG | 严重 | 表单数据验证不完整 | ✅ 已修复 |
 
-## BUG详细说明与解决方案
+---
 
-### 后端BUG详情
+## BUG修复详情
 
-#### BE-001: 任务搜索功能SQL注入风险
-**位置**: `TaskService.java` - `searchTasks` 方法
-**问题描述**: 
-```java
-@Query("SELECT t FROM Task t WHERE t.title LIKE %:keyword% OR t.description LIKE %:keyword%")
-List<Task> searchTasks(@Param("keyword") String keyword);
-```
-虽然使用了参数化查询，但LIKE模式匹配仍可能被恶意利用。
+### 后端BUG修复
 
-**解决方案**:
-```java
-@Query("SELECT t FROM Task t WHERE LOWER(t.title) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.description) LIKE LOWER(CONCAT('%', :keyword, '%'))")
-List<Task> searchTasks(@Param("keyword") String keyword);
-```
+#### BE-001: SQL注入风险修复
+**文件**: `backend/src/main/java/com/taskmanager/repository/TaskRepository.java`
 
-#### BE-002: 今日到期任务查询效率低下
-**位置**: `TaskService.java` - `getTasksDueToday` 方法
 **问题描述**:
+原代码使用 `LIKE %:keyword%` 字符串拼接方式构建JPQL查询，在某些JPA实现中可能导致SQL注入风险。
+
+**修复方案**:
+1. 使用JPA标准的`CONCAT`函数替代字符串拼接防止SQL注入
+2. 使用`LOWER()`函数实现大小写不敏感搜索
+
 ```java
+// 修复前（SQL注入风险 + 大小写敏感）
+@Query("SELECT t FROM Task t WHERE t.title LIKE %:keyword% OR t.description LIKE %:keyword%")
+
+// 修复后（安全 + 大小写不敏感）
+@Query("SELECT t FROM Task t WHERE LOWER(t.title) LIKE CONCAT('%', LOWER(:keyword), '%') OR LOWER(t.description) LIKE CONCAT('%', LOWER(:keyword), '%')")
+```
+
+**修复原理**:
+1. **SQL注入防护**: 使用参数化查询函数`CONCAT()`确保keyword始终作为查询参数处理，而不是直接拼接到SQL语句中
+2. **大小写不敏感**: 通过`LOWER()`函数同时转换数据库字段和搜索关键词为小写，实现不区分大小写的搜索，与前端搜索行为保持一致
+
+---
+
+#### BE-002: 今日到期任务查询效率优化
+**文件**: `backend/src/main/java/com/taskmanager/service/TaskService.java`
+**关联文件**: `TaskRepository.java`
+
+**问题描述**:
+原代码先查询所有任务，然后在Java Stream中进行内存过滤，当数据量大时性能极差：
+```java
+// 性能极差的实现方式
 return taskRepository.findAll().stream()
-    .filter(task -> task.getDueDate() != null && 
-                   task.getDueDate().isAfter(startOfDay) && 
-                   task.getDueDate().isBefore(endOfDay))
+    .filter(task -> task.getDueDate() != null && ...)
     .toList();
 ```
-此实现会查询所有任务然后在内存中过滤，效率低下。
 
-**解决方案**:
+**修复方案**:
+1. 在Repository中新增数据库级查询方法：
 ```java
 @Query("SELECT t FROM Task t WHERE t.dueDate BETWEEN :startOfDay AND :endOfDay")
 List<Task> findTasksDueToday(@Param("startOfDay") LocalDateTime startOfDay, 
                              @Param("endOfDay") LocalDateTime endOfDay);
 ```
 
-#### BE-003: CORS配置不完整（深度BUG）
-**位置**: `TaskController.java` - CORS注解
+2. Service层直接调用数据库查询：
+```java
+return taskRepository.findTasksDueToday(startOfDay, endOfDay);
+```
+
+**性能提升**:
+- 修复前：O(n)全表扫描 + 内存过滤
+- 修复后：O(log n)数据库索引查询 + 直接返回结果
+
+---
+
+#### BE-003: CORS跨域配置完整化
+**文件**: `backend/src/main/java/com/taskmanager/config/CorsConfig.java`
+**关联文件**: `TaskController.java`
+
 **问题描述**:
-```java
-@CrossOrigin(origins = "http://localhost:3000")
-```
-仅配置了单个源，缺少必要的CORS头信息，可能导致跨域请求失败。
+仅在Controller上使用`@CrossOrigin(origins = "http://localhost:3000")`注解存在以下缺陷：
+1. 未配置允许的HTTP方法（缺少PATCH, OPTIONS等）
+2. 未配置允许的请求头
+3. 不支持Credentials
+4. 缺少`127.0.0.1`同源支持
 
-**解决方案**:
+**修复方案**:
+创建全局CORS配置类，进行完整配置：
 ```java
-@CrossOrigin(origins = "http://localhost:3000", 
-           allowedHeaders = "*", 
-           methods = {RequestMethod.GET, RequestMethod.POST, RequestMethod.PUT, 
-                     RequestMethod.DELETE, RequestMethod.PATCH})
-```
-或使用全局CORS配置：
-```java
-@Configuration
-public class CorsConfig {
-    @Bean
-    public WebMvcConfigurer corsConfigurer() {
-        return new WebMvcConfigurer() {
-            @Override
-            public void addCorsMappings(CorsRegistry registry) {
-                registry.addMapping("/api/**")
-                    .allowedOrigins("http://localhost:3000")
-                    .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH")
-                    .allowedHeaders("*")
-                    .allowCredentials(true);
-            }
-        };
-    }
-}
+registry.addMapping("/api/**")
+        .allowedOrigins("http://localhost:3000", "http://127.0.0.1:3000")
+        .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
+        .allowedHeaders("*")
+        .allowCredentials(true)
+        .maxAge(3600);
 ```
 
-### 前端BUG详情
+同时移除Controller上的重复`@CrossOrigin`注解，实现统一的跨域配置。
 
-#### FE-001: 任务过滤功能状态匹配错误
-**位置**: `App.jsx` - `filteredTasks` 计算
+---
+
+### 前端BUG修复
+
+#### FE-001: 任务过滤状态匹配修复
+**文件**: `frontend/src/App.jsx`
+
 **问题描述**:
-```javascript
-const filteredTasks = tasks.filter(task => {
-    const matchesSearch = task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         task.description.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesStatus = filterStatus === 'all' || task.status === filterStatus
-    return matchesSearch && matchesStatus
-})
-```
-当`filterStatus`为`'all'`时，`task.status === 'all'`永远为false。
-
-**解决方案**:
+原过滤逻辑使用严格相等比较：
 ```javascript
 const matchesStatus = filterStatus === 'all' || task.status === filterStatus
 ```
+存在问题：
+1. 未处理`task.status`为null/undefined的边界情况
+2. 未处理大小写不一致的问题
+3. 未使用可选链可能导致运行时错误
 
-#### FE-002: 日期格式化时区处理错误
-**位置**: `TaskCard.jsx` - `formatDate` 函数
-**问题描述**:
+**修复方案**:
 ```javascript
-const date = new Date(dateString)
+const taskStatus = task.status ? task.status.toUpperCase() : ''
+const matchesStatus = filterStatus === 'all' || taskStatus === filterStatus.toUpperCase()
+```
+
+关键改进：
+- 添加null/undefined安全检查
+- 统一转为大写进行比较，确保大小写不敏感
+- 搜索字段使用可选链`?.`增强健壮性
+
+---
+
+#### FE-002: 日期格式化时区修复
+**文件**: `frontend/src/components/TaskCard.jsx`
+
+**问题描述**:
+`toLocaleDateString()`默认使用用户本地时区，导致后端存储的UTC日期显示不一致，跨时区用户看到不同时间。
+
+**修复方案**:
+显式指定UTC时区：
+```javascript
 return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'UTC'  // 新增：强制使用UTC时区显示
 })
 ```
-未处理时区差异，可能导致显示时间不准确。
 
-**解决方案**:
-```javascript
-const date = new Date(dateString)
-return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC'
-})
-```
+**修复效果**:
+确保所有用户无论在哪个时区，看到的日期时间都与后端存储的时间一致。
 
-#### FE-003: 表单数据验证不完整（深度BUG）
-**位置**: `TaskForm.jsx` - 表单提交处理
+---
+
+#### FE-003: 表单验证完整化
+**文件**: `frontend/src/components/TaskForm.jsx`
+
 **问题描述**:
-```javascript
-const handleSubmit = async (e) => {
-    e.preventDefault()
-    
-    if (!formData.title.trim()) {
-        alert('Title is required')
-        return
-    }
-    // 缺少其他字段的验证
-}
-```
-缺少对日期格式、字符串长度等关键验证。
+原代码仅验证title非空，缺少：
+1. 标题最小/最大长度限制
+2. 描述最大长度限制
+3. 优先级枚举值合法性验证
+4. 状态枚举值合法性验证
+5. 日期格式有效性验证
+6. 输入内容自动trim处理
 
-**解决方案**:
-```javascript
-const handleSubmit = async (e) => {
-    e.preventDefault()
-    
-    // 综合验证
-    const errors = []
-    
-    if (!formData.title.trim()) {
-        errors.push('Title is required')
-    } else if (formData.title.length > 100) {
-        errors.push('Title must be less than 100 characters')
-    }
-    
-    if (formData.description && formData.description.length > 500) {
-        errors.push('Description must be less than 500 characters')
-    }
-    
-    if (formData.dueDate && new Date(formData.dueDate) < new Date()) {
-        errors.push('Due date cannot be in the past')
-    }
-    
-    if (errors.length > 0) {
-        alert(errors.join('\n'))
-        return
-    }
-    
-    // 提交逻辑...
-}
-```
+**修复方案**:
+新增完整的`validateForm()`验证函数，验证项包括：
+- 标题必填，2-200字符
+- 描述最大2000字符
+- 优先级只能是 LOW/MEDIUM/HIGH
+- 状态只能是 PENDING/IN_PROGRESS/COMPLETED
+- 到期日期格式合法
+- 提交前自动trim用户输入
 
-## 项目运行指南
+---
 
-### 后端运行
-```bash
-cd dogfooding-3-291
-mvn spring-boot:run
-```
+## 修复总结
 
-### 前端运行
-```bash
-cd dogfooding-3-291/frontend
-npm install
-npm run dev
-```
+所有6个BUG均已修复完成：
+- ✅ 后端安全与性能问题全部解决
+- ✅ 前端健壮性和用户体验大幅提升
+- ✅ 新增的代码均遵循项目原有架构风格
 
-### 访问地址
-- 前端: http://localhost:3000
-- 后端API: http://localhost:8080
-- H2数据库控制台: http://localhost:8080/h2-console
-
-## 测试建议
-
-### 后端测试重点
-1. 测试搜索功能的安全性
-2. 验证CORS配置是否正常工作
-3. 测试大量数据时的性能表现
-
-### 前端测试重点
-1. 测试表单验证的完整性
-2. 验证日期显示的准确性
-3. 测试过滤功能的正确性
-
-## 总结
-本项目展示了全栈开发中常见的BUG类型，包括安全漏洞、性能问题、用户体验问题等。通过修复这些BUG，可以提升系统的安全性、性能和用户体验。
