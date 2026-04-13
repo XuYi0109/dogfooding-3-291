@@ -17,6 +17,9 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     @Query("SELECT t FROM Task t WHERE t.dueDate < :currentDate AND t.status != 'COMPLETED'")
     List<Task> findOverdueTasks(@Param("currentDate") LocalDateTime currentDate);
     
-    @Query("SELECT t FROM Task t WHERE t.title LIKE %:keyword% OR t.description LIKE %:keyword%")
+    @Query("SELECT t FROM Task t WHERE LOWER(t.title) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.description) LIKE LOWER(CONCAT('%', :keyword, '%'))")
     List<Task> searchTasks(@Param("keyword") String keyword);
+    
+    @Query("SELECT t FROM Task t WHERE t.dueDate >= :startOfDay AND t.dueDate <= :endOfDay")
+    List<Task> findTasksDueToday(@Param("startOfDay") LocalDateTime startOfDay, @Param("endOfDay") LocalDateTime endOfDay);
 }
