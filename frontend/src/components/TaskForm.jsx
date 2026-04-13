@@ -36,6 +36,39 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
       alert('Title is required')
       return
     }
+    
+    if (formData.title.trim().length > 100) {
+      alert('Title must be less than 100 characters')
+      return
+    }
+    
+    if (formData.description && formData.description.length > 500) {
+      alert('Description must be less than 500 characters')
+      return
+    }
+    
+    if (!formData.priority) {
+      alert('Priority is required')
+      return
+    }
+    
+    if (!formData.status) {
+      alert('Status is required')
+      return
+    }
+    
+    if (formData.dueDate) {
+      const dueDate = new Date(formData.dueDate)
+      if (isNaN(dueDate.getTime())) {
+        alert('Invalid due date')
+        return
+      }
+      const now = new Date()
+      if (dueDate < now) {
+        alert('Due date cannot be in the past')
+        return
+      }
+    }
 
     const submitData = {
       ...formData,
