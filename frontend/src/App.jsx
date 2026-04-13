@@ -105,7 +105,7 @@ function App() {
   const filteredTasks = tasks.filter(task => {
     const matchesSearch = task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          task.description.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesStatus = filterStatus === 'all' || task.status === filterStatus
+    const matchesStatus = filterStatus === 'all' || task.status.toLowerCase() === filterStatus.toLowerCase()
     return matchesSearch && matchesStatus
   })
 
