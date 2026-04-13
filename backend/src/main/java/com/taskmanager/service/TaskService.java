@@ -78,7 +78,11 @@ public class TaskService {
         if (keyword == null || keyword.trim().isEmpty()) {
             return getAllTasks();
         }
-        return taskRepository.searchTasks(keyword);
+        String sanitizedKeyword = keyword.trim();
+        if (sanitizedKeyword.length() > 100) {
+            sanitizedKeyword = sanitizedKeyword.substring(0, 100);
+        }
+        return taskRepository.searchTasks(sanitizedKeyword);
     }
     
     public Task completeTask(Long id) {
@@ -92,13 +96,8 @@ public class TaskService {
     }
     
     public List<Task> getTasksDueToday() {
-        LocalDateTime startOfDay = LocalDateTime.now().withHour(0).withMinute(0).withSecond(0);
-        LocalDateTime endOfDay = LocalDateTime.now().withHour(23).withMinute(59).withSecond(59);
-        
-        return taskRepository.findAll().stream()
-            .filter(task -> task.getDueDate() != null && 
-                           task.getDueDate().isAfter(startOfDay) && 
-                           task.getDueDate().isBefore(endOfDay))
-            .toList();
+        LocalDateTime startOfDay = LocalDateTime.now().withHour(0).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime endOfDay = LocalDateTime.now().withHour(23).withMinute(59).withSecond(59).withNano(999999999);
+        return taskRepository.findTasksDueToday(startOfDay, endOfDay);
     }
 }

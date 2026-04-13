@@ -8,6 +8,7 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
     status: 'PENDING',
     dueDate: ''
   })
+  const [errors, setErrors] = useState({})
 
   useEffect(() => {
     if (task) {
@@ -27,18 +28,49 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
       ...prev,
       [name]: value
     }))
+    if (errors[name]) {
+      setErrors(prev => ({ ...prev, [name]: '' }))
+    }
+  }
+
+  const validateForm = () => {
+    const newErrors = {}
+    
+    if (!formData.title.trim()) {
+      newErrors.title = 'Title is required'
+    } else if (formData.title.trim().length < 2) {
+      newErrors.title = 'Title must be at least 2 characters'
+    } else if (formData.title.trim().length > 100) {
+      newErrors.title = 'Title must be less than 100 characters'
+    }
+    
+    if (formData.description && formData.description.length > 500) {
+      newErrors.description = 'Description must be less than 500 characters'
+    }
+    
+    if (formData.dueDate) {
+      const dueDate = new Date(formData.dueDate)
+      const now = new Date()
+      if (dueDate < now && !task) {
+        newErrors.dueDate = 'Due date cannot be in the past'
+      }
+    }
+    
+    setErrors(newErrors)
+    return Object.keys(newErrors).length === 0
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     
-    if (!formData.title.trim()) {
-      alert('Title is required')
+    if (!validateForm()) {
       return
     }
 
     const submitData = {
       ...formData,
+      title: formData.title.trim(),
+      description: formData.description.trim() || null,
       dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : null
     }
 
@@ -51,6 +83,7 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
         status: 'PENDING',
         dueDate: ''
       })
+      setErrors({})
     }
   }
 
@@ -66,12 +99,12 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
               type="text"
               id="title"
               name="title"
-              className="form-control"
+              className={`form-control ${errors.title ? 'error' : ''}`}
               value={formData.title}
               onChange={handleChange}
               placeholder="Enter task title"
-              required
             />
+            {errors.title && <span className="error-message">{errors.title}</span>}
           </div>
 
           <div className="form-group">
@@ -79,12 +112,13 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
             <textarea
               id="description"
               name="description"
-              className="form-control"
+              className={`form-control ${errors.description ? 'error' : ''}`}
               value={formData.description}
               onChange={handleChange}
               placeholder="Enter task description"
               rows="3"
             />
+            {errors.description && <span className="error-message">{errors.description}</span>}
           </div>
 
           <div className="form-group">
@@ -123,10 +157,11 @@ const TaskForm = ({ task, onSubmit, onCancel }) => {
               type="datetime-local"
               id="dueDate"
               name="dueDate"
-              className="form-control"
+              className={`form-control ${errors.dueDate ? 'error' : ''}`}
               value={formData.dueDate}
               onChange={handleChange}
             />
+            {errors.dueDate && <span className="error-message">{errors.dueDate}</span>}
           </div>
 
           <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: '2rem' }}>
